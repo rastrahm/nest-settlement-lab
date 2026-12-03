@@ -1,15 +1,19 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { SettlementQueue } from './settlement-queue.stub';
 import { Transfer } from './transfer.entity';
 import { TransferRepository } from './transfer.repository';
+import { TransfersController } from './transfers.controller';
+import { TransfersService } from './transfers.service';
 
 /**
- * Phase 1: persistence only (entity + repository).
- * HTTP controller / service arrive in Phase 2.
+ * Transfers feature module.
+ * Phase 2: HTTP + service + persistence; settlement queue is still a stub.
  */
 @Module({
   imports: [TypeOrmModule.forFeature([Transfer])],
-  providers: [TransferRepository],
-  exports: [TransferRepository, TypeOrmModule],
+  controllers: [TransfersController],
+  providers: [TransferRepository, TransfersService, SettlementQueue],
+  exports: [TransferRepository, TransfersService, TypeOrmModule],
 })
 export class TransfersModule {}

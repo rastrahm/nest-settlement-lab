@@ -10,12 +10,12 @@ Plan por fases: [`DOC/plan-fases.md`](DOC/plan-fases.md). Diseño: carpeta [`DOC
 - Postgres 16+ (local o `docker compose`)
 - Redis 7 (Compose listo; se cablea en fases posteriores)
 
-## Fase actual: 1 — dominio + persistencia
+## Fase actual: 2 — API transfers (sin worker)
 
-- Entidad `Transfer` + `TransferStatus`
-- `TransferRepository` con UNIQUE en `idempotency_key`
-- Schema de referencia: `src/transfers/schema/001_create_transfers.sql`
-- Sin HTTP de transfers ni BullMQ todavía (`GET /health` sí)
+- `POST /transfers` + header `Idempotency-Key` → `accepted` (cola stub)
+- `GET /transfers/:id`
+- Persistencia Phase 1 + ValidationPipe
+- BullMQ real e idempotencia con carrera: fases 3–4
 
 ## Setup
 
@@ -36,6 +36,17 @@ Health:
 ```bash
 curl -s http://localhost:3000/health
 # {"status":"ok"}
+```
+
+Crear / consultar transfer (Phase 2):
+
+```bash
+curl -s -X POST http://localhost:3000/transfers \
+  -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: demo-1' \
+  -d '{"amount":10.5,"currency":"USD","fromAccount":"a","toAccount":"b"}'
+
+curl -s http://localhost:3000/transfers/<id>
 ```
 
 ## Tests

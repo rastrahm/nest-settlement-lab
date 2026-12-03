@@ -1,13 +1,20 @@
+import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 
 /**
  * HTTP entrypoint. Defaults to PORT 3000 for local lab demos.
- * Postgres and Redis are expected via Docker Compose (see README) but are
- * not wired in Phase 0.
+ * Postgres is required from Phase 1; Redis/BullMQ arrive in later phases.
  */
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+    }),
+  );
   await app.listen(process.env.PORT ?? 3000);
 }
 
