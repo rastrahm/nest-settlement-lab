@@ -2,7 +2,7 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { QueryFailedError } from 'typeorm';
 import { CreateTransferDto } from './dto/create-transfer.dto';
-import { SettlementQueue } from './settlement-queue.stub';
+import { SettlementQueue } from '../queue/settlement-queue';
 import { Transfer } from './transfer.entity';
 import { TransferRepository } from './transfer.repository';
 import { TransferStatus } from './transfer-status.enum';
@@ -50,7 +50,7 @@ describe('TransfersService', () => {
     service = module.get(TransfersService);
   });
 
-  it('persists accepted then stub-enqueues when key is new', async () => {
+  it('persists accepted then enqueues settle job when key is new', async () => {
     transfers.findByIdempotencyKey.mockResolvedValue(null);
     const saved = {
       id: 'uuid-1',

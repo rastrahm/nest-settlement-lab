@@ -8,13 +8,14 @@ Plan por fases: [`DOC/plan-fases.md`](DOC/plan-fases.md). Diseño: carpeta [`DOC
 
 - Node.js **>= 20.11** (ver `.nvmrc`)
 - Postgres 16+ (local o `docker compose`)
-- Redis 7 (Compose listo; se cablea en fases posteriores)
+- Redis 7 (Compose, local, o embebido en tests)
 
-## Fase actual: 3 — idempotencia (UC3)
+## Fase actual: 4 — cola BullMQ
 
-- Misma `Idempotency-Key` → mismo `id`/cuerpo; una sola fila
-- Carrera UNIQUE → retry read; no segundo enqueue
-- Cola sigue en stub (BullMQ = Fase 4)
+- `QueueModule` + `SettlementQueue` publican job `settle` **después** de persistir `accepted`
+- Reintento idempotente no encola de nuevo
+- Worker/liquidación: Fase 5 (los jobs quedan en waiting hasta entonces)
+- Tests e2e usan Redis embebido (`redis-memory-server`) si no hay Redis de sistema
 
 ## Setup
 

@@ -6,7 +6,6 @@ import { QueryFailedError } from 'typeorm';
 import { Transfer } from './transfer.entity';
 import { TransferRepository } from './transfer.repository';
 import { TransferStatus } from './transfer-status.enum';
-import { TransfersModule } from './transfers.module';
 
 loadEnv({ path: resolve(process.cwd(), '.env.test') });
 loadEnv({ path: resolve(process.cwd(), '.env') });
@@ -33,8 +32,9 @@ describe('TransferRepository (integration)', () => {
           autoLoadEntities: true,
           synchronize: true,
         }),
-        TransfersModule,
+        TypeOrmModule.forFeature([Transfer]),
       ],
+      providers: [TransferRepository],
     }).compile();
 
     repository = moduleRef.get(TransferRepository);

@@ -2,11 +2,12 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { DatabaseModule } from './database/database.module';
 import { HealthModule } from './health/health.module';
+import { QueueModule } from './queue/queue.module';
 import { TransfersModule } from './transfers/transfers.module';
 
 /**
  * Root module for nest-settlement-lab.
- * Queue / settlement worker modules land in later authorized phases.
+ * Settlement worker (Phase 5) will consume jobs published by QueueModule.
  */
 @Module({
   imports: [
@@ -15,6 +16,7 @@ import { TransfersModule } from './transfers/transfers.module';
       envFilePath: ['.env'],
     }),
     DatabaseModule,
+    QueueModule,
     HealthModule,
     TransfersModule,
   ],
