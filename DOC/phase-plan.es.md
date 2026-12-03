@@ -3,6 +3,10 @@
 Lab de portafolio: NestJS + idempotencia + cola + reintentos. Basado en `DOC/` y en `.cursor/rules/nest-transfers.mdc`.
 
 > **No es brokerage ni money-movement de producción.** Cada fase requiere autorización expresa antes de implementarse.
+>
+> **Estado:** fases 0–7 implementadas (lab cerrado en documentación).
+>
+> **Idioma:** este archivo es la versión ES. Versión EN: [`phase-plan.en.md`](phase-plan.en.md).
 
 ---
 
@@ -14,7 +18,7 @@ Lab de portafolio: NestJS + idempotencia + cola + reintentos. Basado en `DOC/` y
 | Autorización | Al terminar una fase, parar y pedir autorización de la siguiente |
 | Documentación | TSDoc/JSDoc en APIs públicas + README de lab (tono honesto) |
 | Alcance | Solo UC1–UC5; sin UI, OAuth, Kafka, multi-tenant, mainnet |
-| Idioma | Código e IDs de commit en inglés; docs de plan/casos en español |
+| Idioma | Código e IDs de commit en inglés; docs en pares `.es.md` / `.en.md` |
 
 Ciclo TDD por ítem: **test que falle → mínima implementación → pasar → documentar lo público**.
 
@@ -24,10 +28,10 @@ Ciclo TDD por ítem: **test que falle → mínima implementación → pasar → 
 
 | Documento | Aporta |
 | --- | --- |
-| `casos-de-uso.md` | UC1–UC5 y criterios de test |
-| `diagrama-de-flujo.md` | Secuencia E2E y estados |
-| `flujograma.md` | Decisiones de idempotencia y worker |
-| `diagrama-de-clases.md` | Módulos, servicios y responsabilidades |
+| `use-cases.es.md` / `.en.md` | UC1–UC5 y criterios de test |
+| `flow-diagram.es.md` / `.en.md` | Secuencia E2E y estados |
+| `flowcharts.es.md` / `.en.md` | Decisiones de idempotencia y worker |
+| `class-diagram.es.md` / `.en.md` | Módulos, servicios y responsabilidades |
 | `nest-transfers.mdc` | Convenciones Nest, UNIQUE key, BullMQ |
 
 ---

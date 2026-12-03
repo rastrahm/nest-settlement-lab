@@ -1,5 +1,7 @@
 # Diagrama de clases — nest-settlement-lab
 
+> Versión EN: [`class-diagram.en.md`](class-diagram.en.md)
+
 Diseño objetivo según convenciones Nest (controllers delgados, lógica en services, DI).
 
 ```mermaid

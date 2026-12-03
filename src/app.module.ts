@@ -6,8 +6,7 @@ import { QueueModule } from './queue/queue.module';
 import { TransfersModule } from './transfers/transfers.module';
 
 /**
- * Root module for nest-settlement-lab.
- * Settlement worker (Phase 5) will consume jobs published by QueueModule.
+ * Root module for nest-settlement-lab (portfolio lab, not production brokerage).
  */
 @Module({
   imports: [

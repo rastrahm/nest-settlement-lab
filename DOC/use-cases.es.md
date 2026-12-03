@@ -1,5 +1,7 @@
 # Casos de uso — nest-settlement-lab
 
+> Versión EN: [`use-cases.en.md`](use-cases.en.md)
+
 ## Diagrama de actores
 
 ```mermaid

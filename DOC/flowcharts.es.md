@@ -1,5 +1,7 @@
 # Flujograma — nest-settlement-lab
 
+> Versión EN: [`flowcharts.en.md`](flowcharts.en.md)
+
 Decisiones detalladas: creación idempotente y liquidación con reintentos.
 
 ## 1. POST /transfers (idempotencia)

@@ -22,7 +22,7 @@ export class TransfersService {
   ) {}
 
   /**
-   * Idempotent create (flujograma POST):
+   * Idempotent create (POST flowchart):
    * 1. lookup by Idempotency-Key
    * 2. if missing → insert `accepted`
    * 3. on UNIQUE race → retry read by key

@@ -1,5 +1,5 @@
 # Local dependencies for the settlement lab (not production infra).
-# Phase 0: services are available; app wiring starts in later phases.
+# Postgres + Redis for app runtime; tests may use embedded Redis instead.
 services:
   postgres:
     image: postgres:16-alpine

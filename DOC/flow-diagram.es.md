@@ -1,5 +1,7 @@
 # Diagrama de flujo — nest-settlement-lab
 
+> Versión EN: [`flow-diagram.en.md`](flow-diagram.en.md)
+
 Vista de extremo a extremo: cliente → API → persistencia → cola → liquidación mock.
 
 ```mermaid

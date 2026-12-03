@@ -3,8 +3,8 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 
 /**
- * HTTP entrypoint. Defaults to PORT 3000 for local lab demos.
- * Postgres is required from Phase 1; Redis/BullMQ arrive in later phases.
+ * HTTP entrypoint for the settlement lab (portfolio demo, not production brokerage).
+ * Requires Postgres + Redis; defaults to PORT 3000.
  */
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
