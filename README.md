@@ -7,11 +7,15 @@ Plan por fases: [`DOC/plan-fases.md`](DOC/plan-fases.md). Diseño: carpeta [`DOC
 ## Requisitos
 
 - Node.js **>= 20.11** (ver `.nvmrc`)
-- Docker + Docker Compose (Postgres 16 + Redis 7)
+- Postgres 16+ (local o `docker compose`)
+- Redis 7 (Compose listo; se cablea en fases posteriores)
 
-## Fase 0 (actual)
+## Fase actual: 1 — dominio + persistencia
 
-Esqueleto Nest, smoke `GET /health`, Compose para deps. Dominio transfers / BullMQ: fases siguientes.
+- Entidad `Transfer` + `TransferStatus`
+- `TransferRepository` con UNIQUE en `idempotency_key`
+- Schema de referencia: `src/transfers/schema/001_create_transfers.sql`
+- Sin HTTP de transfers ni BullMQ todavía (`GET /health` sí)
 
 ## Setup
 
@@ -19,7 +23,11 @@ Esqueleto Nest, smoke `GET /health`, Compose para deps. Dominio transfers / Bull
 nvm use        # o cualquier Node 20+
 cp .env.example .env
 npm install
+
+# Opción A — Postgres local (lab): crear rol/DB settlement / settlement_lab / settlement_lab_test
+# Opción B — Docker (si tenés docker):
 docker compose up -d
+
 npm run start:dev
 ```
 
@@ -33,8 +41,8 @@ curl -s http://localhost:3000/health
 ## Tests
 
 ```bash
-npm test           # unit (Jest)
-npm run test:e2e   # smoke e2e
+npm test           # unit + integración repo (usa settlement_lab_test)
+npm run test:e2e   # smoke health (usa DATABASE_NAME de .env)
 ```
 
 ## Alcance / honestidad
@@ -42,3 +50,4 @@ npm run test:e2e   # smoke e2e
 - Sí: `POST /transfers` + `Idempotency-Key`, estados `accepted → processing → settled|failed`, BullMQ mock, tests de no doble liquidación (fases posteriores).
 - No: UI Next.js, OAuth completo, Kafka, Solidity, mainnet, marketplace, multi-tenant, “framework genérico”.
 - Esto es un **lab de portafolio**, no money-movement de producción.
+- `TYPEORM_SYNC=true` es conveniencia de lab, no estrategia de migraciones de producción.
