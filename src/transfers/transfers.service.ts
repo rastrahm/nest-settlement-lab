@@ -4,16 +4,16 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { CreateTransferDto } from './dto/create-transfer.dto';
+import { isUniqueViolation } from './is-unique-violation';
+import { SettlementQueue } from './settlement-queue.stub';
 import { Transfer } from './transfer.entity';
 import { TransferRepository } from './transfer.repository';
 import { TransferStatus } from './transfer-status.enum';
-import { SettlementQueue } from './settlement-queue.stub';
 
 /**
- * Application logic for transfers (UC1 / UC2).
+ * Application logic for transfers (UC1 / UC2 / UC3).
  *
- * Phase 2: persist `accepted` then stub-enqueue. Full idempotent race handling
- * is Phase 3; BullMQ wiring is Phase 4.
+ * BullMQ wiring remains stubbed until Phase 4.
  */
 @Injectable()
 export class TransfersService {
@@ -23,7 +23,12 @@ export class TransfersService {
   ) {}
 
   /**
-   * Creates a transfer in `accepted` and enqueues settlement **after** persist.
+   * Idempotent create (flujograma POST):
+   * 1. lookup by Idempotency-Key
+   * 2. if missing → insert `accepted`
+   * 3. on UNIQUE race → retry read by key
+   * 4. enqueue settle **only** after a successful new insert (never on replay)
+   *
    * @param dto Validated transfer payload
    * @param idempotencyKey Required Idempotency-Key header value
    */
@@ -36,19 +41,37 @@ export class TransfersService {
       throw new BadRequestException('Idempotency-Key header is required');
     }
 
-    const transfer = await this.transfers.save({
-      idempotencyKey: key,
-      amount: dto.amount,
-      currency: dto.currency,
-      fromAccount: dto.fromAccount,
-      toAccount: dto.toAccount,
-      status: TransferStatus.Accepted,
-    });
+    const existing = await this.transfers.findByIdempotencyKey(key);
+    if (existing) {
+      return existing;
+    }
 
-    // Persist first, then enqueue — never reverse this order.
-    await this.settlementQueue.addSettleJob(transfer.id);
+    try {
+      const transfer = await this.transfers.save({
+        idempotencyKey: key,
+        amount: dto.amount,
+        currency: dto.currency,
+        fromAccount: dto.fromAccount,
+        toAccount: dto.toAccount,
+        status: TransferStatus.Accepted,
+      });
 
-    return transfer;
+      // Persist first, then enqueue — never reverse this order.
+      await this.settlementQueue.addSettleJob(transfer.id);
+      return transfer;
+    } catch (error) {
+      if (!isUniqueViolation(error)) {
+        throw error;
+      }
+
+      const raced = await this.transfers.findByIdempotencyKey(key);
+      if (raced) {
+        // Winner already persisted (and enqueued); do not enqueue again.
+        return raced;
+      }
+
+      throw error;
+    }
   }
 
   /** UC2: read current status without side effects. */

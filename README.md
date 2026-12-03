@@ -10,12 +10,11 @@ Plan por fases: [`DOC/plan-fases.md`](DOC/plan-fases.md). Diseño: carpeta [`DOC
 - Postgres 16+ (local o `docker compose`)
 - Redis 7 (Compose listo; se cablea en fases posteriores)
 
-## Fase actual: 2 — API transfers (sin worker)
+## Fase actual: 3 — idempotencia (UC3)
 
-- `POST /transfers` + header `Idempotency-Key` → `accepted` (cola stub)
-- `GET /transfers/:id`
-- Persistencia Phase 1 + ValidationPipe
-- BullMQ real e idempotencia con carrera: fases 3–4
+- Misma `Idempotency-Key` → mismo `id`/cuerpo; una sola fila
+- Carrera UNIQUE → retry read; no segundo enqueue
+- Cola sigue en stub (BullMQ = Fase 4)
 
 ## Setup
 

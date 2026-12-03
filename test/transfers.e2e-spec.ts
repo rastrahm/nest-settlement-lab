@@ -10,8 +10,8 @@ import { TransferRepository } from '../src/transfers/transfer.repository';
 loadEnv({ path: resolve(process.cwd(), '.env') });
 
 /**
- * Phase 2 — UC1 create transfer, UC2 get transfer.
- * No settlement worker yet; queue is stubbed after persist.
+ * UC1/UC2 (Phase 2) + UC3 idempotency (Phase 3).
+ * Settlement queue remains stubbed until Phase 4.
  */
 describe('Transfers HTTP (e2e)', () => {
   let app: INestApplication<App>;
@@ -102,5 +102,53 @@ describe('Transfers HTTP (e2e)', () => {
     await request(app.getHttpServer())
       .get('/transfers/00000000-0000-4000-8000-000000000099')
       .expect(404);
+  });
+
+  it('UC3: same Idempotency-Key twice returns same id and body (one row)', async () => {
+    const first = await request(app.getHttpServer())
+      .post('/transfers')
+      .set('Idempotency-Key', 'e2e-idem-same')
+      .send(validBody)
+      .expect(201);
+
+    const second = await request(app.getHttpServer())
+      .post('/transfers')
+      .set('Idempotency-Key', 'e2e-idem-same')
+      .send(validBody)
+      .expect(201);
+
+    expect(second.body.id).toBe(first.body.id);
+    expect(second.body).toMatchObject({
+      idempotencyKey: 'e2e-idem-same',
+      amount: 42.5,
+      currency: 'USD',
+      fromAccount: 'acct-a',
+      toAccount: 'acct-b',
+      status: 'accepted',
+    });
+
+    const byKey = await transfers.findByIdempotencyKey('e2e-idem-same');
+    expect(byKey?.id).toBe(first.body.id);
+  });
+
+  it('UC3: concurrent POSTs with same key yield a single row', async () => {
+    const key = 'e2e-idem-race';
+    const [a, b] = await Promise.all([
+      request(app.getHttpServer())
+        .post('/transfers')
+        .set('Idempotency-Key', key)
+        .send(validBody),
+      request(app.getHttpServer())
+        .post('/transfers')
+        .set('Idempotency-Key', key)
+        .send(validBody),
+    ]);
+
+    expect(a.status).toBe(201);
+    expect(b.status).toBe(201);
+    expect(a.body.id).toBe(b.body.id);
+
+    const row = await transfers.findByIdempotencyKey(key);
+    expect(row?.id).toBe(a.body.id);
   });
 });
