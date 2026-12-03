@@ -1,8 +1,12 @@
 import { getQueueToken } from '@nestjs/bullmq';
 import { Test, TestingModule } from '@nestjs/testing';
-import { Queue } from 'bullmq';
 import { SettlementQueue } from './settlement-queue';
-import { SETTLE_JOB, SETTLEMENT_QUEUE } from './settlement.constants';
+import {
+  SETTLE_JOB,
+  SETTLEMENT_BACKOFF_MS,
+  SETTLEMENT_MAX_ATTEMPTS,
+  SETTLEMENT_QUEUE,
+} from './settlement.constants';
 
 describe('SettlementQueue', () => {
   let settlementQueue: SettlementQueue;
@@ -26,7 +30,7 @@ describe('SettlementQueue', () => {
     settlementQueue = module.get(SettlementQueue);
   });
 
-  it('adds a settle job with transferId and stable jobId', async () => {
+  it('adds a settle job with transferId, stable jobId, and retry policy', async () => {
     await settlementQueue.addSettleJob('transfer-uuid');
 
     expect(bullQueue.add).toHaveBeenCalledTimes(1);
@@ -35,6 +39,8 @@ describe('SettlementQueue', () => {
       { transferId: 'transfer-uuid' },
       expect.objectContaining({
         jobId: 'settle-transfer-uuid',
+        attempts: SETTLEMENT_MAX_ATTEMPTS,
+        backoff: { type: 'fixed', delay: SETTLEMENT_BACKOFF_MS },
       }),
     );
   });

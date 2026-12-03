@@ -7,7 +7,11 @@ import { resolve } from 'path';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
-import { SETTLEMENT_QUEUE } from '../src/queue/settlement.constants';
+import { MockRailService } from '../src/queue/mock-rail.service';
+import {
+  SETTLE_JOB,
+  SETTLEMENT_QUEUE,
+} from '../src/queue/settlement.constants';
 import { SettleJobPayload } from '../src/queue/settlement-queue';
 import { TransferRepository } from '../src/transfers/transfer.repository';
 import { startTestRedis, stopTestRedis } from './helpers/test-redis';
@@ -15,12 +19,13 @@ import { startTestRedis, stopTestRedis } from './helpers/test-redis';
 loadEnv({ path: resolve(process.cwd(), '.env') });
 
 /**
- * UC1/UC2/UC3 + Phase 4 enqueue checks against BullMQ.
+ * UC1–UC5: HTTP, idempotency, enqueue, settlement, retries, anti double-charge.
  */
 describe('Transfers HTTP (e2e)', () => {
   let app: INestApplication<App>;
   let transfers: TransferRepository;
   let settlementQueue: Queue<SettleJobPayload>;
+  let mockRail: MockRailService;
 
   const validBody = {
     amount: 42.5,
@@ -50,6 +55,7 @@ describe('Transfers HTTP (e2e)', () => {
     settlementQueue = app.get<Queue<SettleJobPayload>>(
       getQueueToken(SETTLEMENT_QUEUE),
     );
+    mockRail = app.get(MockRailService);
   });
 
   afterAll(async () => {
@@ -59,6 +65,7 @@ describe('Transfers HTTP (e2e)', () => {
   });
 
   beforeEach(async () => {
+    mockRail.reset();
     await transfers.clear();
     await settlementQueue.obliterate({ force: true });
   });
@@ -216,6 +223,69 @@ describe('Transfers HTTP (e2e)', () => {
     );
     expect(settled.status).toBe('settled');
     expect(settled.id).toBe(created.body.id);
+  });
+
+  it('Phase 6 UC5: transient rail failure retries then settles', async () => {
+    mockRail.configureFailures(1, 'transient');
+
+    const created = await request(app.getHttpServer())
+      .post('/transfers')
+      .set('Idempotency-Key', 'e2e-transient-ok')
+      .send(validBody)
+      .expect(201);
+
+    const settled = await waitForTransferStatus(
+      app,
+      created.body.id,
+      'settled',
+      80,
+    );
+    expect(settled.status).toBe('settled');
+    expect(mockRail.getSettleCallCount()).toBeGreaterThanOrEqual(2);
+  });
+
+  it('Phase 6 UC5: definitive rail failure marks failed without retry storm', async () => {
+    mockRail.configureFailures(1, 'definitive');
+
+    const created = await request(app.getHttpServer())
+      .post('/transfers')
+      .set('Idempotency-Key', 'e2e-definitive-fail')
+      .send(validBody)
+      .expect(201);
+
+    const failed = await waitForTransferStatus(
+      app,
+      created.body.id,
+      'failed',
+      80,
+    );
+    expect(failed.status).toBe('failed');
+    expect(mockRail.getSettleCallCount()).toBe(1);
+  });
+
+  it('Phase 6 UC5: duplicate job does not liquidate twice', async () => {
+    const created = await request(app.getHttpServer())
+      .post('/transfers')
+      .set('Idempotency-Key', 'e2e-double-job')
+      .send(validBody)
+      .expect(201);
+
+    await waitForTransferStatus(app, created.body.id, 'settled');
+    expect(mockRail.getSettleCallCount()).toBe(1);
+
+    await settlementQueue.add(
+      SETTLE_JOB,
+      { transferId: created.body.id },
+      { jobId: `settle-dup-${created.body.id}` },
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    const again = await request(app.getHttpServer())
+      .get(`/transfers/${created.body.id}`)
+      .expect(200);
+    expect(again.body.status).toBe('settled');
+    expect(mockRail.getSettleCallCount()).toBe(1);
   });
 });
 

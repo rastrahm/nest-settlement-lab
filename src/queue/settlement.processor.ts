@@ -5,13 +5,21 @@ import { TransferRepository } from '../transfers/transfer.repository';
 import { TransferStatus } from '../transfers/transfer-status.enum';
 import { MockRailService } from './mock-rail.service';
 import { SettleJobPayload } from './settlement-queue';
-import { SETTLEMENT_QUEUE } from './settlement.constants';
+import {
+  SETTLEMENT_MAX_ATTEMPTS,
+  SETTLEMENT_QUEUE,
+} from './settlement.constants';
+
+type SettlementDecision =
+  | { type: 'done' }
+  | { type: 'retry'; reason: string };
 
 /**
- * BullMQ worker: liquidates one transfer per job (UC4).
+ * BullMQ worker: liquidates one transfer per job (UC4 / UC5).
  *
- * Only `accepted` | `processing` proceed; `settled` | `failed` are no-ops
- * so a duplicate job cannot charge twice.
+ * - Row lock via `withExclusiveSettlement` → one liquidation across workers
+ * - Transient rail failure → throw for BullMQ retry (until attempts exhausted)
+ * - Definitive rail failure → `failed` immediately (no retry)
  */
 @Processor(SETTLEMENT_QUEUE)
 export class SettlementProcessor extends WorkerHost {
@@ -26,41 +34,45 @@ export class SettlementProcessor extends WorkerHost {
 
   async process(job: Job<SettleJobPayload>): Promise<void> {
     const { transferId } = job.data;
-    const transfer = await this.transfers.findById(transferId);
+    const maxAttempts = job.opts.attempts ?? SETTLEMENT_MAX_ATTEMPTS;
+    const attemptNumber = job.attemptsMade + 1;
+    const isLastAttempt = attemptNumber >= maxAttempts;
 
-    if (!transfer) {
-      this.logger.warn(`settle job for missing transfer ${transferId}`);
-      return;
-    }
+    const decision = await this.transfers.withExclusiveSettlement(
+      transferId,
+      async (transfer) => {
+        transfer.status = TransferStatus.Processing;
 
-    if (
-      transfer.status === TransferStatus.Settled ||
-      transfer.status === TransferStatus.Failed
-    ) {
+        const result = await this.mockRail.settle(transfer);
+        if (result.ok) {
+          transfer.status = TransferStatus.Settled;
+          return { type: 'done' } satisfies SettlementDecision;
+        }
+
+        if (!result.transient || isLastAttempt) {
+          transfer.status = TransferStatus.Failed;
+          this.logger.warn(
+            `transfer ${transferId} marked failed (${result.transient ? 'attempts exhausted' : 'definitive'}): ${result.reason ?? 'unknown'}`,
+          );
+          return { type: 'done' } satisfies SettlementDecision;
+        }
+
+        return {
+          type: 'retry',
+          reason: result.reason ?? 'transient rail failure',
+        } satisfies SettlementDecision;
+      },
+    );
+
+    if (decision === null) {
       this.logger.debug(
-        `transfer ${transferId} already ${transfer.status} — no-op`,
+        `settle job for ${transferId} no-op (missing or already terminal)`,
       );
       return;
     }
 
-    if (
-      transfer.status !== TransferStatus.Accepted &&
-      transfer.status !== TransferStatus.Processing
-    ) {
-      this.logger.warn(
-        `transfer ${transferId} has unexpected status ${transfer.status}`,
-      );
-      return;
+    if (decision.type === 'retry') {
+      throw new Error(decision.reason);
     }
-
-    await this.transfers.updateStatus(transferId, TransferStatus.Processing);
-
-    const result = await this.mockRail.settle(transfer);
-    if (!result.ok) {
-      // Phase 6 classifies transient vs definitive; Phase 5 happy path expects ok.
-      throw new Error(result.reason ?? 'mock rail settlement failed');
-    }
-
-    await this.transfers.updateStatus(transferId, TransferStatus.Settled);
   }
 }

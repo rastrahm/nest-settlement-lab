@@ -8,10 +8,11 @@ import { SettlementProcessor } from './settlement.processor';
 
 describe('SettlementProcessor', () => {
   let processor: SettlementProcessor;
-  let transfers: jest.Mocked<
-    Pick<TransferRepository, 'findById' | 'updateStatus'>
-  >;
+  let transfers: {
+    withExclusiveSettlement: jest.Mock;
+  };
   let mockRail: jest.Mocked<Pick<MockRailService, 'settle'>>;
+  let lockedTransfer: Transfer;
 
   const baseTransfer = {
     id: 'tx-1',
@@ -22,17 +23,24 @@ describe('SettlementProcessor', () => {
     toAccount: 'b',
   };
 
-  function job(): Job<SettleJobPayload> {
-    return { data: { transferId: 'tx-1' } } as Job<SettleJobPayload>;
+  function job(attemptsMade = 0, attempts = 3): Job<SettleJobPayload> {
+    return {
+      data: { transferId: 'tx-1' },
+      attemptsMade,
+      opts: { attempts },
+    } as Job<SettleJobPayload>;
   }
 
   beforeEach(() => {
+    lockedTransfer = {
+      ...baseTransfer,
+      status: TransferStatus.Accepted,
+    } as Transfer;
+
     transfers = {
-      findById: jest.fn(),
-      updateStatus: jest.fn().mockImplementation(async (_id, status) => ({
-        ...baseTransfer,
-        status,
-      })),
+      withExclusiveSettlement: jest
+        .fn()
+        .mockImplementation(async (_id, work) => work(lockedTransfer)),
     };
     mockRail = {
       settle: jest.fn().mockResolvedValue({ ok: true, transient: false }),
@@ -44,47 +52,60 @@ describe('SettlementProcessor', () => {
   });
 
   it('moves accepted → processing → settled on rail OK', async () => {
-    transfers.findById.mockResolvedValue({
-      ...baseTransfer,
-      status: TransferStatus.Accepted,
-    } as Transfer);
-
     await processor.process(job());
 
-    expect(transfers.updateStatus).toHaveBeenNthCalledWith(
-      1,
-      'tx-1',
-      TransferStatus.Processing,
-    );
     expect(mockRail.settle).toHaveBeenCalledTimes(1);
-    expect(transfers.updateStatus).toHaveBeenNthCalledWith(
-      2,
-      'tx-1',
-      TransferStatus.Settled,
-    );
+    expect(lockedTransfer.status).toBe(TransferStatus.Settled);
   });
 
-  it('no-ops when already settled (no second rail call)', async () => {
-    transfers.findById.mockResolvedValue({
-      ...baseTransfer,
-      status: TransferStatus.Settled,
-    } as Transfer);
+  it('no-ops when lock helper returns null (already settled/failed)', async () => {
+    transfers.withExclusiveSettlement.mockResolvedValue(null);
 
     await processor.process(job());
 
     expect(mockRail.settle).not.toHaveBeenCalled();
-    expect(transfers.updateStatus).not.toHaveBeenCalled();
   });
 
-  it('no-ops when already failed', async () => {
-    transfers.findById.mockResolvedValue({
-      ...baseTransfer,
-      status: TransferStatus.Failed,
-    } as Transfer);
+  it('marks failed on definitive rail error without retry throw', async () => {
+    mockRail.settle.mockResolvedValue({
+      ok: false,
+      transient: false,
+      reason: 'rejected',
+    });
 
+    await expect(processor.process(job())).resolves.toBeUndefined();
+    expect(lockedTransfer.status).toBe(TransferStatus.Failed);
+  });
+
+  it('throws on transient error when attempts remain', async () => {
+    mockRail.settle.mockResolvedValue({
+      ok: false,
+      transient: true,
+      reason: 'timeout',
+    });
+
+    await expect(processor.process(job(0, 3))).rejects.toThrow('timeout');
+    expect(lockedTransfer.status).toBe(TransferStatus.Processing);
+  });
+
+  it('marks failed when transient errors exhaust attempts', async () => {
+    mockRail.settle.mockResolvedValue({
+      ok: false,
+      transient: true,
+      reason: 'timeout',
+    });
+
+    await expect(processor.process(job(2, 3))).resolves.toBeUndefined();
+    expect(lockedTransfer.status).toBe(TransferStatus.Failed);
+  });
+
+  it('double process: second call no-ops after first settled', async () => {
     await processor.process(job());
+    expect(lockedTransfer.status).toBe(TransferStatus.Settled);
+    expect(mockRail.settle).toHaveBeenCalledTimes(1);
 
-    expect(mockRail.settle).not.toHaveBeenCalled();
-    expect(transfers.updateStatus).not.toHaveBeenCalled();
+    transfers.withExclusiveSettlement.mockResolvedValue(null);
+    await processor.process(job());
+    expect(mockRail.settle).toHaveBeenCalledTimes(1);
   });
 });

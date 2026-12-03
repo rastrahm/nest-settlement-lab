@@ -10,7 +10,7 @@ import { SettlementQueue } from './settlement-queue';
 import { SETTLEMENT_QUEUE } from './settlement.constants';
 
 /**
- * BullMQ settlement queue: producer (Phase 4) + worker (Phase 5 happy path).
+ * BullMQ settlement queue: producer + worker with limited retries (UC4/UC5).
  * Global so TransfersModule can inject SettlementQueue without re-running forRoot.
  */
 @Global()

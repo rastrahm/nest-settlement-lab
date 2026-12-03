@@ -1,8 +1,11 @@
 /**
  * Outcome of a mock rail settlement attempt.
  *
- * Phase 5 uses `ok: true` (happy path). Transient vs definitive failures
- * are exercised in Phase 6 — this is not a real bank/exchange API.
+ * - `ok: true` → mark transfer `settled`
+ * - `ok: false, transient: true` → BullMQ retry until attempts exhausted → `failed`
+ * - `ok: false, transient: false` → definitive → `failed` immediately (no retry)
+ *
+ * This is a lab mock, not a real bank/exchange API.
  */
 export type SettlementResult = {
   ok: boolean;

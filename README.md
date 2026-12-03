@@ -10,12 +10,12 @@ Plan por fases: [`DOC/plan-fases.md`](DOC/plan-fases.md). Diseño: carpeta [`DOC
 - Postgres 16+ (local o `docker compose`)
 - Redis 7 (Compose, local, o embebido en tests)
 
-## Fase actual: 5 — liquidación (UC4)
+## Fase actual: 6 — reintentos + anti doble liquidación (UC5)
 
-- `SettlementProcessor` + `MockRailService` (mock, no API bancaria real)
-- `accepted` → `processing` → `settled`
-- Ya `settled`/`failed` → no-op (sin doble liquidación básica)
-- Reintentos transient/definitive: Fase 6
+- Transient → retry BullMQ (máx. 3); al agotar → `failed`
+- Definitive → `failed` sin reintento
+- Lock pesimista por fila → una sola liquidación ante doble job/worker
+- `MockRailService` es mock de lab (transient vs definitive), no API real
 
 ## Setup
 

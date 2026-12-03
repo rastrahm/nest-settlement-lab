@@ -47,6 +47,45 @@ export class TransferRepository {
     return this.repo.save(existing);
   }
 
+  /**
+   * Runs settlement work under a row lock so two workers cannot liquidate twice.
+   * Returns `null` when the transfer is missing or already terminal / not settleable.
+   * Mutate `transfer.status` inside `work`; changes are saved when `work` returns.
+   */
+  async withExclusiveSettlement<T>(
+    id: string,
+    work: (transfer: Transfer) => Promise<T>,
+  ): Promise<T | null> {
+    return this.repo.manager.transaction(async (manager) => {
+      const transfer = await manager.findOne(Transfer, {
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (!transfer) {
+        return null;
+      }
+
+      if (
+        transfer.status === TransferStatus.Settled ||
+        transfer.status === TransferStatus.Failed
+      ) {
+        return null;
+      }
+
+      if (
+        transfer.status !== TransferStatus.Accepted &&
+        transfer.status !== TransferStatus.Processing
+      ) {
+        return null;
+      }
+
+      const result = await work(transfer);
+      await manager.save(transfer);
+      return result;
+    });
+  }
+
   /** Test helper: wipe table between integration cases. */
   async clear(): Promise<void> {
     await this.repo.clear();
