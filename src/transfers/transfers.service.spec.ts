@@ -1,5 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import { QueryFailedError } from 'typeorm';
 import { CreateTransferDto } from './dto/create-transfer.dto';
 import { SettlementQueue } from './settlement-queue.stub';
 import { Transfer } from './transfer.entity';
@@ -9,7 +10,9 @@ import { TransfersService } from './transfers.service';
 
 describe('TransfersService', () => {
   let service: TransfersService;
-  let transfers: jest.Mocked<Pick<TransferRepository, 'save' | 'findById'>>;
+  let transfers: jest.Mocked<
+    Pick<TransferRepository, 'save' | 'findById' | 'findByIdempotencyKey'>
+  >;
   let queue: jest.Mocked<Pick<SettlementQueue, 'addSettleJob'>>;
 
   const dto: CreateTransferDto = {
@@ -19,10 +22,18 @@ describe('TransfersService', () => {
     toAccount: 'b',
   };
 
+  const existing = {
+    id: 'uuid-existing',
+    idempotencyKey: 'k1',
+    status: TransferStatus.Accepted,
+    ...dto,
+  } as Transfer;
+
   beforeEach(async () => {
     transfers = {
       save: jest.fn(),
       findById: jest.fn(),
+      findByIdempotencyKey: jest.fn(),
     };
     queue = {
       addSettleJob: jest.fn().mockResolvedValue(undefined),
@@ -39,7 +50,8 @@ describe('TransfersService', () => {
     service = module.get(TransfersService);
   });
 
-  it('persists accepted then stub-enqueues', async () => {
+  it('persists accepted then stub-enqueues when key is new', async () => {
+    transfers.findByIdempotencyKey.mockResolvedValue(null);
     const saved = {
       id: 'uuid-1',
       idempotencyKey: 'k1',
@@ -58,6 +70,34 @@ describe('TransfersService', () => {
     );
     expect(queue.addSettleJob).toHaveBeenCalledWith('uuid-1');
     expect(result.status).toBe(TransferStatus.Accepted);
+  });
+
+  it('returns existing transfer for same key without insert or enqueue', async () => {
+    transfers.findByIdempotencyKey.mockResolvedValue(existing);
+
+    const result = await service.create(dto, 'k1');
+
+    expect(result).toBe(existing);
+    expect(transfers.save).not.toHaveBeenCalled();
+    expect(queue.addSettleJob).not.toHaveBeenCalled();
+  });
+
+  it('on UNIQUE race, retry-reads by key and does not enqueue again', async () => {
+    transfers.findByIdempotencyKey
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(existing);
+
+    const driverError = Object.assign(new Error('duplicate key'), {
+      code: '23505',
+    });
+    const uniqueError = new QueryFailedError('INSERT', [], driverError);
+    transfers.save.mockRejectedValue(uniqueError);
+
+    const result = await service.create(dto, 'k1');
+
+    expect(result).toBe(existing);
+    expect(transfers.findByIdempotencyKey).toHaveBeenCalledTimes(2);
+    expect(queue.addSettleJob).not.toHaveBeenCalled();
   });
 
   it('rejects missing Idempotency-Key before persist', async () => {
