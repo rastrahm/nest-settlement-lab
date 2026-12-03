@@ -1,0 +1,40 @@
+# Local dependencies for the settlement lab (not production infra).
+# Phase 0: services are available; app wiring starts in later phases.
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: nest-settlement-postgres
+    environment:
+      POSTGRES_USER: ${DATABASE_USER:-settlement}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-settlement}
+      POSTGRES_DB: ${DATABASE_NAME:-settlement_lab}
+    ports:
+      - '${DATABASE_PORT:-5432}:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'pg_isready -U ${DATABASE_USER:-settlement} -d ${DATABASE_NAME:-settlement_lab}',
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: nest-settlement-redis
+    ports:
+      - '${REDIS_PORT:-6379}:6379'
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  postgres-data:
+  redis-data:
