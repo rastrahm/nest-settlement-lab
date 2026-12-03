@@ -1,21 +1,26 @@
+import { getQueueToken } from '@nestjs/bullmq';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import { Queue } from 'bullmq';
 import { config as loadEnv } from 'dotenv';
 import { resolve } from 'path';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
+import { SETTLEMENT_QUEUE } from '../src/queue/settlement.constants';
+import { SettleJobPayload } from '../src/queue/settlement-queue';
 import { TransferRepository } from '../src/transfers/transfer.repository';
+import { startTestRedis, stopTestRedis } from './helpers/test-redis';
 
 loadEnv({ path: resolve(process.cwd(), '.env') });
 
 /**
- * UC1/UC2 (Phase 2) + UC3 idempotency (Phase 3).
- * Settlement queue remains stubbed until Phase 4.
+ * UC1/UC2/UC3 + Phase 4 enqueue checks against BullMQ.
  */
 describe('Transfers HTTP (e2e)', () => {
   let app: INestApplication<App>;
   let transfers: TransferRepository;
+  let settlementQueue: Queue<SettleJobPayload>;
 
   const validBody = {
     amount: 42.5,
@@ -25,6 +30,8 @@ describe('Transfers HTTP (e2e)', () => {
   };
 
   beforeAll(async () => {
+    await startTestRedis();
+
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
@@ -40,14 +47,20 @@ describe('Transfers HTTP (e2e)', () => {
     await app.init();
 
     transfers = app.get(TransferRepository);
+    settlementQueue = app.get<Queue<SettleJobPayload>>(
+      getQueueToken(SETTLEMENT_QUEUE),
+    );
   });
 
   afterAll(async () => {
+    await settlementQueue.close();
     await app.close();
+    await stopTestRedis();
   });
 
   beforeEach(async () => {
     await transfers.clear();
+    await settlementQueue.obliterate({ force: true });
   });
 
   it('POST /transfers with Idempotency-Key returns 201 accepted', async () => {
@@ -150,5 +163,40 @@ describe('Transfers HTTP (e2e)', () => {
 
     const row = await transfers.findByIdempotencyKey(key);
     expect(row?.id).toBe(a.body.id);
+  });
+
+  it('Phase 4: new POST enqueues exactly one settle job', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/transfers')
+      .set('Idempotency-Key', 'e2e-enqueue-once')
+      .send(validBody)
+      .expect(201);
+
+    const job = await settlementQueue.getJob(`settle-${res.body.id}`);
+    expect(job).toBeDefined();
+    expect(job?.data.transferId).toBe(res.body.id);
+
+    const waiting = await settlementQueue.getWaitingCount();
+    expect(waiting).toBe(1);
+  });
+
+  it('Phase 4: idempotent retry does not enqueue a second job', async () => {
+    const first = await request(app.getHttpServer())
+      .post('/transfers')
+      .set('Idempotency-Key', 'e2e-enqueue-idem')
+      .send(validBody)
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post('/transfers')
+      .set('Idempotency-Key', 'e2e-enqueue-idem')
+      .send(validBody)
+      .expect(201);
+
+    const waiting = await settlementQueue.getWaitingCount();
+    expect(waiting).toBe(1);
+
+    const job = await settlementQueue.getJob(`settle-${first.body.id}`);
+    expect(job?.data.transferId).toBe(first.body.id);
   });
 });

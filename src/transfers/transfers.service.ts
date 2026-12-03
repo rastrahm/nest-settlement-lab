@@ -4,16 +4,15 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { CreateTransferDto } from './dto/create-transfer.dto';
+import { SettlementQueue } from '../queue/settlement-queue';
 import { isUniqueViolation } from './is-unique-violation';
-import { SettlementQueue } from './settlement-queue.stub';
 import { Transfer } from './transfer.entity';
 import { TransferRepository } from './transfer.repository';
 import { TransferStatus } from './transfer-status.enum';
 
 /**
  * Application logic for transfers (UC1 / UC2 / UC3).
- *
- * BullMQ wiring remains stubbed until Phase 4.
+ * Settlement jobs are published to BullMQ after a successful new insert.
  */
 @Injectable()
 export class TransfersService {
