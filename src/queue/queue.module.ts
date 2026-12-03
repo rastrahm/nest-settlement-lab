@@ -1,13 +1,17 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Global, Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { Transfer } from '../transfers/transfer.entity';
+import { TransferRepository } from '../transfers/transfer.repository';
+import { MockRailService } from './mock-rail.service';
+import { SettlementProcessor } from './settlement.processor';
 import { SettlementQueue } from './settlement-queue';
 import { SETTLEMENT_QUEUE } from './settlement.constants';
 
 /**
- * BullMQ producer for settlement jobs (Phase 4).
+ * BullMQ settlement queue: producer (Phase 4) + worker (Phase 5 happy path).
  * Global so TransfersModule can inject SettlementQueue without re-running forRoot.
- * Worker/processor arrives in Phase 5 — jobs wait in Redis until then.
  */
 @Global()
 @Module({
@@ -25,8 +29,14 @@ import { SETTLEMENT_QUEUE } from './settlement.constants';
     BullModule.registerQueue({
       name: SETTLEMENT_QUEUE,
     }),
+    TypeOrmModule.forFeature([Transfer]),
   ],
-  providers: [SettlementQueue],
-  exports: [SettlementQueue, BullModule],
+  providers: [
+    SettlementQueue,
+    TransferRepository,
+    MockRailService,
+    SettlementProcessor,
+  ],
+  exports: [SettlementQueue, BullModule, MockRailService],
 })
 export class QueueModule {}

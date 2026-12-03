@@ -10,12 +10,12 @@ Plan por fases: [`DOC/plan-fases.md`](DOC/plan-fases.md). Diseño: carpeta [`DOC
 - Postgres 16+ (local o `docker compose`)
 - Redis 7 (Compose, local, o embebido en tests)
 
-## Fase actual: 4 — cola BullMQ
+## Fase actual: 5 — liquidación (UC4)
 
-- `QueueModule` + `SettlementQueue` publican job `settle` **después** de persistir `accepted`
-- Reintento idempotente no encola de nuevo
-- Worker/liquidación: Fase 5 (los jobs quedan en waiting hasta entonces)
-- Tests e2e usan Redis embebido (`redis-memory-server`) si no hay Redis de sistema
+- `SettlementProcessor` + `MockRailService` (mock, no API bancaria real)
+- `accepted` → `processing` → `settled`
+- Ya `settled`/`failed` → no-op (sin doble liquidación básica)
+- Reintentos transient/definitive: Fase 6
 
 ## Setup
 

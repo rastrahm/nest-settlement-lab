@@ -175,9 +175,6 @@ describe('Transfers HTTP (e2e)', () => {
     const job = await settlementQueue.getJob(`settle-${res.body.id}`);
     expect(job).toBeDefined();
     expect(job?.data.transferId).toBe(res.body.id);
-
-    const waiting = await settlementQueue.getWaitingCount();
-    expect(waiting).toBe(1);
   });
 
   it('Phase 4: idempotent retry does not enqueue a second job', async () => {
@@ -193,10 +190,47 @@ describe('Transfers HTTP (e2e)', () => {
       .send(validBody)
       .expect(201);
 
-    const waiting = await settlementQueue.getWaitingCount();
-    expect(waiting).toBe(1);
-
     const job = await settlementQueue.getJob(`settle-${first.body.id}`);
+    expect(job).toBeDefined();
     expect(job?.data.transferId).toBe(first.body.id);
+
+    // Stable jobId collapses duplicates even if add were called twice.
+    const delayed = await settlementQueue.getDelayedCount();
+    const waiting = await settlementQueue.getWaitingCount();
+    const active = await settlementQueue.getActiveCount();
+    const completed = await settlementQueue.getCompletedCount();
+    expect(delayed + waiting + active + completed).toBe(1);
+  });
+
+  it('Phase 5 UC4: POST then worker settles transfer', async () => {
+    const created = await request(app.getHttpServer())
+      .post('/transfers')
+      .set('Idempotency-Key', 'e2e-settle-happy')
+      .send(validBody)
+      .expect(201);
+
+    const settled = await waitForTransferStatus(
+      app,
+      created.body.id,
+      'settled',
+    );
+    expect(settled.status).toBe('settled');
+    expect(settled.id).toBe(created.body.id);
   });
 });
+
+async function waitForTransferStatus(
+  app: INestApplication<App>,
+  id: string,
+  status: string,
+  attempts = 50,
+): Promise<{ id: string; status: string }> {
+  for (let i = 0; i < attempts; i++) {
+    const res = await request(app.getHttpServer()).get(`/transfers/${id}`);
+    if (res.status === 200 && res.body.status === status) {
+      return res.body;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`timeout waiting for transfer ${id} status=${status}`);
+}
