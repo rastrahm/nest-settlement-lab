@@ -1,0 +1,32 @@
+---
+description: Propósito y límites del lab Nest settlement (portafolio)
+alwaysApply: true
+---
+
+# nest-settlement-lab
+
+Lab chico para demostrar **NestJS + idempotencia + cola + reintentos** (brecha Phantom/money-movement). Ideas de `pasarela` (Rust), no un clone.
+
+## Stack objetivo
+
+- NestJS + TypeScript
+- Postgres (transfers + idempotency key única)
+- BullMQ + Redis (worker de liquidación mock)
+- Tests: misma key → misma respuesta; no doble liquidación
+
+## Alcance (sí)
+
+- `POST /transfers` con header `Idempotency-Key`
+- Estados: `accepted → processing → settled | failed`
+- Reintentos transient; fallo definitivo → `failed`
+- `GET /transfers/:id`
+
+## No hacer
+
+- UI Next.js, OAuth completo, Kafka, Solidity, mainnet
+- Afirmar producción / brokerage real
+- Ampliar a marketplace, multi-tenant o “framework genérico”
+
+## Honestidad
+
+Portafolio / lab. README y comentarios en ese tono. Código e IDs de commit en inglés; respuestas al usuario en español si preguntan.

@@ -1,0 +1,40 @@
+---
+description: Convenciones Nest — transfers, idempotencia y cola
+globs: "**/*.{ts,tsx}"
+alwaysApply: false
+---
+
+# Nest transfers
+
+## Estructura
+
+- Módulos: `TransfersModule`, `QueueModule` (nombres claros, un job = liquidar transfer)
+- Controllers delgados; lógica en services
+- DI de Nest (como Spring): no `new` de servicios a mano
+
+## Idempotencia
+
+```typescript
+// ❌ BAD — crear transfer y encolar sin mirar la key
+await repo.save(transfer);
+await queue.add(job);
+
+// ✅ GOOD — unique(idempotency_key); si existe, devolver el mismo transfer/status
+const existing = await repo.findByIdempotencyKey(key);
+if (existing) return existing;
+```
+
+- Header `Idempotency-Key` obligatorio en `POST /transfers`
+- Constraint UNIQUE en DB; manejar conflicto de carrera (retry read)
+- Encolar **después** de persistir `accepted`; el worker no liquida dos veces (check estado / lock)
+
+## Cola / reintentos
+
+- BullMQ: intentos limitados; transient vs definitive
+- Worker: solo `accepted|processing` → `settled` o `failed`
+- Mock de rail (bank/exchange): sin APIs externas reales
+
+## Tests mínimos
+
+- Misma key dos veces → mismo `id` y cuerpo
+- Dos workers / doble job → una sola liquidación
